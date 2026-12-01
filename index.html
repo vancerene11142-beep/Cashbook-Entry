@@ -441,7 +441,7 @@ tr.flash td{animation:fl 1.8s ease-out}
 <script>
 (function(){
 var DEFAULT_CODES=[];
-var APP_VERSION='2026-12-01.1';
+var APP_VERSION='2026-12-01.3';
 var NARRS=ls('cashentry.narrs')||[];
 var EXPCODE=ls('cashentry.expcode')||'SHOP-EXP';
 var BIZ=ls('cashentry.biz')||'';
@@ -1154,7 +1154,18 @@ function pendingEv(){
   return ev;
 }
 // statements for months before the current opening-balance date use the archived opening balances (L.obHist)
+// a month's opening balances may be saved on a later day than the 1st (e.g. the 1st was a Sunday: saved on the 2nd).
+// A period that starts on the 1st must then use THAT opening, not run on from the previous month's balances.
+function effFrom(from){
+  if(!L||!from)return from;
+  var ds=(L.obHist||[]).map(function(h){return h.date});if(L.ob)ds.push(L.ob.date);
+  var best=null;ds.forEach(function(d){if(d>from&&d.slice(0,7)===from.slice(0,7)&&(!best||d<best))best=d});
+  if(!best)return from;
+  var any=L.days.some(function(d){return d.date>=from&&d.date<best})||(L.late||[]).some(function(e){return e.d>=from&&e.d<best});
+  return any?from:best;
+}
 function archFor(from){
+  from=effFrom(from);
   if(!L||!L.ob||!L.obHist||!L.obHist.length||!from||from>=L.ob.date)return null;
   var best=null;L.obHist.forEach(function(h){if(h.date<=from&&(!best||h.date>best.date))best=h});return best;
 }
@@ -1956,7 +1967,7 @@ function obForMonth(m){
   }
   var pm=prevMonth(m),curM=today().slice(0,7);
   if(pm>curM)return{err:'That month is too far ahead. Its opening can only be worked out once the month before it has started.'};
-  if(L.ob.date>pm+'-01'&&!archFor(pm+'-01'))return{err:'No opening balances are saved for this month, and the tool has no earlier balances to work it out from. Opening balances start on '+fd(L.ob.date)+'.'};
+  if(L.ob.date>effFrom(pm+'-01')&&!archFor(pm+'-01'))return{err:'No opening balances are saved for this month, and the tool has no earlier balances to work it out from. Opening balances start on '+fd(L.ob.date)+'.'};
   var rr=rollRows(pm);
   rr.rows.forEach(function(x){out.push(x)});
   return{rows:out,src:'calc',date:first,prev:pm,prov:pm>=curM,aed:crownPosAt(first),cashNote:rr.cashNote,to:rr.to,ti:rr.ti,tally:rr.tally};
@@ -2037,7 +2048,7 @@ function renderMonth(){
   var m=$('monthIn').value,box=$('monthBody');
   if(!m){box.innerHTML='';return}
   var r=monthSummary(m);
-  if(L.ob&&L.ob.date&&m+'-01'<L.ob.date&&!archFor(m+'-01')){
+  if(L.ob&&L.ob.date&&effFrom(m+'-01')<L.ob.date&&!archFor(m+'-01')){
     box.innerHTML='<div class="flag warn">This month is before your current opening balances ('+fd(L.ob.date)+') and no earlier opening balances were kept, so its profit and expenses cannot be worked out here. Load that month\'s workbook (Load workbook) to see it.</div>';
     return;
   }
