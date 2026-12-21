@@ -441,7 +441,7 @@ tr.flash td{animation:fl 1.8s ease-out}
 <script>
 (function(){
 var DEFAULT_CODES=[];
-var APP_VERSION='2026-12-01.3';
+var APP_VERSION='2026-12-21.1';
 var NARRS=ls('cashentry.narrs')||[];
 var EXPCODE=ls('cashentry.expcode')||'SHOP-EXP';
 var BIZ=ls('cashentry.biz')||'';
@@ -1544,6 +1544,7 @@ function renderClose(){
   var t=totals(),rs=rows(),dl=S.deals||[];
   try{renderProf()}catch(e){}
   $('closeBal').textContent=fmt(t.bal);
+  $('closeDay').textContent=(!rs.length&&!dl.length)?'Post as shop holiday (no entries)':'Review and post day';
   if(document.activeElement!==$('dayDate'))$('dayDate').value=S.date||'';
   var h='',unk=[];
   rs.forEach(function(r){if(r.code&&!known(r.code)&&unk.indexOf(r.code)<0)unk.push(r.code)});
@@ -1563,6 +1564,7 @@ function renderClose(){
     if(after&&(rs.length||dl.length))h+='<div class="flag warn">Days after this date are already posted (up to '+fd(last.date)+'). Their opening and closing cash will not change by themselves.</div>';
     if(S.date&&S.date>addDay(today(),1))h+='<div class="flag warn">This date is in the future ('+fd(S.date)+'). Check the date.</div>';
     if(S.date&&S.date<addDay(today(),-45)&&(rs.length||dl.length))h+='<div class="flag warn">This date is more than 45 days ago ('+fd(S.date)+'). Check the date.</div>';
+    if(!rs.length&&!dl.length)h+='<div class="flag warn">No entries on this sheet. If the shop was closed on '+(S.date?fd(S.date):'this date')+', tap “Post as shop holiday” — cash carries forward unchanged.</div>';
     if(rs.length||dl.length)h+='<div class="mute">'+rs.length+' cash rows'+(dl.length?' · '+dl.length+' deals':'')+' ready for '+(S.date?fd(S.date):'(pick a date)')+'.</div>';
   }
   $('closeInfo').innerHTML=h;
@@ -2836,7 +2838,6 @@ function closeProblem(){
   if(!L)return'The ledger is still opening — try again in a moment';
   var date=S.date,rs=rows(),dl=S.deals||[];
   if(!date)return'Pick the date of this sheet';
-  if(!rs.length&&!dl.length)return'Nothing to post';
   var bad=0;rs.forEach(function(r){if(r.code&&!known(r.code))bad++});dl.forEach(function(x){if(!known(x.code))bad++});
   if(bad)return bad+' row(s) have a code that is not in the list — see the note above';
   if(L.days.some(function(d){return d.date===date}))return fd(date)+' is already posted';
@@ -2857,6 +2858,7 @@ function renderReview(){
   dl.forEach(function(x){var k=[x.code,x.vol,x.op,x.rate,x.ps].join('|');if(seenD[k])dupD.push(x.code+' '+x.vol+' '+x.op+' '+x.rate+' ('+x.ps+')');seenD[k]=1;if(x.op==='/'){if(x.ps==='P')pd+=x.vol;else sd+=x.vol}else{if(x.ps==='P')pv+=x.vol;else sv+=x.vol}});
   var big=rs.slice().sort(function(a,b){return(b.out+b.inn)-(a.out+a.inn)}).slice(0,3).filter(function(r){return r.out+r.inn>0});
   var h='<div class="bcard" style="border-color:var(--acc)"><b>Review before posting — '+fd(S.date)+'</b>';
+  if(!rs.length&&!dl.length)h+='<div class="flag warn" style="margin-top:6px">Shop holiday — no entries. The day is posted empty and the cash balance '+fmt2(t.bal)+' carries forward to the next day.</div>';
   h+='<div class="mute" style="margin-top:4px">Cash: OUT '+fmt2(t.o)+' · IN '+fmt2(t.i)+' · closing cash '+fmt2(t.bal)+(dl.length?'<br>Deals: '+dl.length+' (× deals: purchase volume '+fmt(pv)+', sale volume '+fmt(sv)+(pd||sd?'; ÷ deals: purchase volume '+fmt(pd)+', sale volume '+fmt(sd):'')+')':'')+'</div>';
   h+=reviewChecks(dl);
   var cp=crownPos(),cp2=crownPos(dl);
