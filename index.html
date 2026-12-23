@@ -253,8 +253,11 @@ tr.flash td{animation:fl 1.8s ease-out}
   <div id="reviewBox" style="display:none"></div>
   <div style="margin-top:8px"><button class="btn" id="closeDay">Review and post day</button></div>
   <div style="margin-top:8px"><button class="btn sec" id="undoClose" style="display:none"></button></div>
-  <div class="mute" style="margin-top:6px">Copy the rows for Excel before you post. Rows with no account code wait in the Ledger tab until you give them a code. Posted days can be reopened from the Ledger tab.</div>
+  <div class="mute" style="margin-top:6px">Copy the rows for Excel before you post. Rows with no account code wait in the Ledger tab until you give them a code. Posted days can be reopened from the “Posted days” list below.</div>
 </div>
+
+<div class="card"><details id="postedBox" open><summary>Posted days</summary><div id="postedList" style="margin-top:8px"></div></details></div>
+<div class="card" id="dayViewCard" style="display:none"></div>
 
 <div class="card">
   <details id="moreShare"><summary>Clear today's sheet</summary>
@@ -355,7 +358,6 @@ tr.flash td{animation:fl 1.8s ease-out}
 <div class="wrap" id="viewLedger" style="display:none">
 <div id="ledBanner"></div>
 <div class="card" id="crownCard"><h2>Crown AED position</h2><div id="crownBody"></div></div>
-<div class="card" id="dayViewCard" style="display:none"></div>
 <div class="card">
   <h2>Find an entry</h2>
   <input id="fqIn" type="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Amount, narration or account code…">
@@ -403,7 +405,6 @@ tr.flash td{animation:fl 1.8s ease-out}
   <div style="margin-top:10px"><button class="btn sec" id="sendTb">Send trial balance picture</button></div>
 </div>
 <div class="card" id="waitCard" style="display:none"><h2>Waiting for account code</h2><div id="waitList"></div><div style="margin-top:8px"><button class="btn" id="waitSend">Copy waiting entries as text</button><div class="mute" style="margin-top:6px">Paste it in WhatsApp. The ???? marks where the account code goes.</div></div></div>
-<div class="card"><details id="postedBox" open><summary>Posted days</summary><div id="postedList" style="margin-top:8px"></div></details></div>
 <div class="card"><details id="acctBox"><summary>Accounts and types</summary>
   <div class="mute" style="margin:6px 0">The type decides what counts as an expense in the month summary, and filters the account list. Types load from the Chart of Accounts paste.</div>
   <div class="two"><input id="acNew" type="text" placeholder="New account code" autocapitalize="characters" style="text-transform:uppercase"><select id="acNewType"><option>Customer</option><option>Correspondent</option><option>Internal</option><option>Expense</option></select></div>
@@ -416,6 +417,7 @@ tr.flash td{animation:fl 1.8s ease-out}
   <div class="mute">Balances start on</div><input type="date" id="obDate">
   <div class="mute" style="margin-top:8px">Commission account code (all commission earned is credited here, as in the Excel Monthly Summary)</div><input type="text" id="commCode" style="margin-top:4px;text-transform:uppercase">
   <div class="two" style="margin-top:8px"><div><div class="mute">Crown account code</div><input type="text" id="crownCode" style="text-transform:uppercase"></div><div><div class="mute">Opening AED volume held</div><input type="text" id="crownOpen" inputmode="decimal" placeholder="e.g. -743.43"></div></div>
+  <div class="two" style="margin-top:8px"><div><div class="mute">Buy rate of the opening stock (FIFO)</div><input type="text" id="crownRate" inputmode="decimal" placeholder="only if opening is negative"></div><div><div class="mute">FIFO costing of stock</div><select id="crownFifo"><option value="1">On</option><option value="0">Off (use typed rate)</option></select></div></div>
   <textarea id="obText" rows="6" placeholder="paste here" style="margin-top:8px"></textarea>
   <div id="obInfo" style="margin-top:8px"></div>
   <div style="margin-top:8px"><button class="btn sec" id="obSave" disabled>Save opening balances</button></div>
@@ -441,7 +443,7 @@ tr.flash td{animation:fl 1.8s ease-out}
 <script>
 (function(){
 var DEFAULT_CODES=[];
-var APP_VERSION='2026-12-21.1';
+var APP_VERSION='2026-12-23.1';
 var NARRS=ls('cashentry.narrs')||[];
 var EXPCODE=ls('cashentry.expcode')||'SHOP-EXP';
 var BIZ=ls('cashentry.biz')||'';
@@ -901,6 +903,17 @@ function computeDeals(rows){
   });
   // iruppu rate: copy when every other rate on that side in the pair agrees
   deals.forEach(function(r){
+    if(r.iruppu&&r.rate==null&&L&&fifoOn()&&r.code&&r.code===(L.crown||{}).code){
+      if(r.ps==='S'){   // leftover going into Crown stock: it goes in at the purchase cost of this batch
+        var pv=0,pc=0;
+        deals.forEach(function(x){if(x!==r&&x.pair===r.pair&&x.ps==='P'&&!x.divSep&&!x.iruppu&&x.rate!=null&&x.rate>=10&&x.vol>0&&!D.hold[x.i]){pv+=x.vol;pc+=x.vol*x.rate}});
+        if(pv>0){r.rate=Math.round(pc/pv*1e6)/1e6;r.note.push('stock in at the purchase rate of this batch');return}
+      }else{            // stock going out: cost comes from the oldest batch, the rate here is only a placeholder
+        var bt=null;crownFifo(S.deals||[]).B.forEach(function(b){if(!bt&&b.u>0)bt=b.u});
+        if(bt==null){var qv=0,qc=0;deals.forEach(function(x){if(x!==r&&x.pair===r.pair&&x.ps==='P'&&!x.divSep&&!x.iruppu&&x.rate!=null&&x.rate>=10&&x.vol>0){qv+=x.vol;qc+=x.vol*x.rate}});if(qv>0)bt=Math.round(qc/qv*1e6)/1e6}
+        if(bt!=null){r.rate=bt;r.fifoStock=true;r.note.push('stock out: cost comes from the oldest batch (FIFO), no rate needed');return}
+      }
+    }
     if(r.iruppu&&r.rate==null){
       var rs=deals.filter(function(x){return x!==r&&x.pair===r.pair&&x.ps===r.ps&&!x.divSep&&!x.iruppu&&x.rate!=null&&x.rate>=10&&!D.hold[x.i]}).map(function(x){return x.rate});
       if(rs.length&&rs.every(function(v){return Math.abs(v-rs[0])<1e-9})){r.rate=rs[0];r.note.push('rate copied from batch')}
@@ -937,7 +950,7 @@ function computeDeals(rows){
     if(!r.code)f.push('CODE?');else if(!known(r.code))f.push('CODE? not in list');
     if(r.vol==null||!(r.vol>0))f.push(r.balErr?'VOLUME? '+r.balErr:'VOLUME?');
     if(r.rate==null||!(r.rate>0))f.push(r.iruppu?'RATE? iruppu — type the rate':'RATE?');
-    else if(!(r.ov.rate!=null&&r.ov.rate!=='')&&r.op==='*'&&r.rate>=10&&meds['*']&&Math.abs(r.rate-meds['*'])>meds['*']*0.02)f.push('RATE far from others');
+    else if(!(r.ov.rate!=null&&r.ov.rate!=='')&&r.op==='*'&&r.rate>=10&&!r.fifoStock&&meds['*']&&Math.abs(r.rate-meds['*'])>meds['*']*0.02)f.push('RATE far from others');
     if(!r.ov.op&&!r.divSep&&r.rate!=null&&r.rate<10)f.push('OP? small rate, confirm / or *');
     r.dupWhy='';
     if(r.code&&r.vol>0&&r.rate>0&&!D.hold[r.i]){
@@ -988,7 +1001,7 @@ function setView(v){
   ['Cash','Deals','Ledger','Day','Settings'].forEach(function(n){$('view'+n).style.display=(v===n.toLowerCase())?'':'none'});
   $('cashTop').style.display=v==='cash'?'':'none';
   ['Cash','Deals','Ledger','Day'].forEach(function(n){$('tab'+n).classList.toggle('on',v===n.toLowerCase())});
-  if(v==='deals')renderDeals();if(v==='ledger')renderLedger();if(v==='day'){renderClose();renderLedBak();renderSnaps();renderDrive()}
+  if(v==='deals')renderDeals();if(v==='ledger')renderLedger();if(v==='day'){renderClose();renderLedBak();renderSnaps();renderDrive();if(L){renderPosted();renderDayView()}}
   window.scrollTo(0,0);
 }
 $('tabDay').onclick=function(){setView('day')};
@@ -1096,7 +1109,7 @@ var MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'
 function fd(s){if(!s)return'';var p=String(s).split('-');return p.length===3?(p[2]+'-'+MON[+p[1]-1]+'-'+p[0]):s}
 function fmt2(n){return r2(n).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}
 function dealInr(v,op,r){return r2(op==='/'?v/r:v*r)}
-function dealNarr(x){return x.v+' '+x.op+' '+x.r+' ('+x.ps+')'}
+function dealNarr(x){return x.v+' '+x.op+' '+x.r+' ('+x.ps+')'+(x.fi?' FIFO':'')}
 
 function events(){
   if(CACHE)return CACHE;
@@ -1149,7 +1162,7 @@ function closedMonths(){
 function perLabel(rg){return(!rg[0]&&!rg[1])?'All entries':((rg[0]?fd(rg[0]):'start')+' to '+(rg[1]?fd(rg[1]):fd(today())))}
 function pendingEv(){
   var ev=[],d=S.date||today();
-  (S.deals||[]).forEach(function(x,ix){ev.push({d:d,k:0,s:2e9+ix,c:x.code,n:dealNarr({v:x.vol,op:x.op,r:x.rate,ps:x.ps})+(x.note?' — '+x.note:''),o:x.ps==='S'?x.inr:0,i:x.ps==='P'?x.inr:0,cr:0,ci:0,p:1})});
+  sheetDeals().forEach(function(x,ix){ev.push({d:d,k:0,s:2e9+ix,c:x.code,n:dealNarr({v:x.vol,op:x.op,r:x.rate,ps:x.ps})+(x.note?' — '+x.note:''),o:x.ps==='S'?x.inr:0,i:x.ps==='P'?x.inr:0,cr:0,ci:0,p:1})});
   rows().forEach(function(e,ix){if(e.code)ev.push({d:d,k:1,s:2e9+ix,c:e.code,n:e.narr,o:e.out||0,i:e.inn||0,cr:e.cr||0,ci:e.ci||0,p:1})});
   return ev;
 }
@@ -1251,6 +1264,58 @@ function crownPos(extra){
   (extra||[]).forEach(function(x){if(x.code===cr.code){n++;if(x.ps==='P')p+=x.vol;else sl+=x.vol}});
   return{open:num(cr.open),p:r2(p),s:r2(sl),net:r2(num(cr.open)+p-sl),n:n,code:cr.code};
 }
+
+// ----- FIFO costing of the AED stock kept with Crown -----
+// Stock goes IN as a CROWN sale row (S) and OUT as a CROWN purchase row (P). Stock = minus the CROWN position.
+// Each stock-in is a batch (date, AED left, INR per AED). Stock going out is taken from the oldest batch first, at that batch's rate.
+function fifoOn(){return !!L&&(L.crown||{}).fifo!==false}
+function crownFifo(pend,until){
+  var cr=L.crown||{code:'CROWN',open:0},code=cr.code,ob=L.ob?L.ob.date:'',open=num(cr.open),orate=num(cr.openRate),B=[],sh=0,res={};
+  var okB=Array.isArray(cr.obB)&&cr.obB.length&&Math.abs(cr.obB.reduce(function(a,b){return a+num(b.v)},0)-Math.max(0,-open))<0.015;
+  if(okB)cr.obB.forEach(function(b){B.push({d:b.d,v:r2(num(b.v)),u:(b.u>0?+b.u:null)})});
+  else if(open<0)B.push({d:ob,v:r2(-open),u:orate>0?orate:null});
+  else if(open>0)sh=r2(open);
+  function step(key,d,x,inr,ti){
+    var q=r2(x.v);if(!(q>0))return;
+    if(x.ps==='S'){var c=Math.min(sh,q);sh=r2(sh-c);q=r2(q-c);if(q>0)B.push({d:d,v:q,u:inr/x.v})}
+    else{
+      var cost=0,parts=[],flag='',tu=ti/x.v;
+      while(q>0.0000001&&B.length){
+        var b=B[0],t=Math.min(q,b.v);
+        if(b.u==null){cost+=t*tu;flag='norate'}else cost+=t*b.u;
+        parts.push({v:r2(t),u:b.u,d:b.d});b.v=r2(b.v-t);q=r2(q-t);if(b.v<=0.0000001)B.shift();
+      }
+      if(q>0.0000001){cost+=q*tu;sh=r2(sh+q);flag='short';parts.push({v:r2(q),u:null,sh:1})}
+      res[key]={cost:r2(cost),typed:r2(ti),parts:parts,flag:flag,v:r2(x.v)};
+    }
+  }
+  sortedDays().forEach(function(d){
+    if(ob&&d.date<ob)return;if(until&&d.date>=until)return;
+    (d.deals||[]).filter(function(x){return x.c===code}).sort(function(a,b){return a.s-b.s}).forEach(function(x){step(d.id+':'+x.s,d.date,x,x.inr,x.ti!=null?x.ti:x.inr)});
+  });
+  if(!until)(pend||[]).forEach(function(x,i){if(x.code!==code)return;step('p'+i,S.date||today(),{ps:x.ps,v:x.vol},x.inr,x.inr)});
+  var tot=0;B.forEach(function(b){tot+=b.v});
+  return{B:B,sh:sh,stock:r2(tot),res:res,net:r2(tot-sh)};
+}
+// today's sheet deals, with the CROWN stock-out rows costed by FIFO instead of the typed rate
+function effDeals(dl){
+  dl=dl||[];if(!L||!fifoOn()||!dl.length)return dl;
+  var code=(L.crown||{}).code||'CROWN';if(!dl.some(function(x){return x.code===code&&x.ps==='P'}))return dl;
+  var F=crownFifo(dl);
+  return dl.map(function(x,i){var r=F.res['p'+i];if(x.code!==code||x.ps!=='P'||!r)return x;var y=Object.assign({},x);y.inr=r.cost;y.fi=1;y.ti=x.inr;y.fp=r;if(x.fs){y.fs=1;y.rate=Math.round(r.cost/x.vol*10000)/10000}return y});
+}
+function sheetDeals(){return effDeals(S.deals||[])}
+function rate4(u){return u==null?'—':(Math.round(u*10000)/10000).toString()}
+function fifoLines(dl){
+  var h='';if(!L||!fifoOn())return h;
+  var code=(L.crown||{}).code||'CROWN',e=effDeals(dl),n=0,v=0,c=0,t=0,sh=0,nr=0;
+  e.forEach(function(x){if(x.fi){n++;v+=x.vol;c+=x.inr;t+=x.fs?x.inr:x.ti;x.fp.parts.forEach(function(p){if(p.sh)sh+=p.v;else if(p.u==null)nr+=p.v})}});
+  if(!n)return h;
+  h+='<div class="mute" style="margin-top:4px">Stock used from '+esc(code)+' (oldest batches first): <b>'+fmt2(v)+' AED</b>, cost <b>'+fmt2(c)+'</b> (avg '+rate4(c/v)+')'+(Math.abs(c-t)>=0.005?' · typed rate would have given '+fmt2(t)+', so profit is '+fmt2(Math.abs(r2(t-c)))+' '+(t-c>=0?'higher':'lower'):'')+'</div>';
+  if(sh>0)h+='<div class="flag warn">'+fmt2(sh)+' AED is more than the stock in hand. That part is costed at the rate on the row.</div>';
+  if(nr>0)h+='<div class="flag warn">'+fmt2(nr)+' AED came from the opening stock, whose buy rate is not set (Ledger tab → Crown AED position). That part is costed at the rate on the row.</div>';
+  return h;
+}
 function acctList(){var s={};codes.forEach(function(c){s[c]=1});if(L)Object.keys(balances()).forEach(function(c){s[c]=1});return Object.keys(s)}
 
 // ----- tables pasted from Excel -----
@@ -1280,10 +1345,28 @@ function signed(n){return n<0?'-'+fmt2(-n):fmt2(n)}
 function oi(n){return n<0?'<span class="oo">OUT '+fmt2(-n)+'</span>':n>0?'<span class="ii">IN '+fmt2(n)+'</span>':'0'}
 
 // ----- Ledger view -----
+
+function fifoBlock(){
+  if(!fifoOn())return '<div class="mute" style="margin-top:8px">FIFO costing is off (typed rates are used).</div>';
+  var F=crownFifo(S.deals||[]),pos=crownPos(S.deals||[]).net,h='<div style="margin-top:12px"><b>Stock in hand (FIFO, oldest first)</b></div>';
+  var cr=L.crown||{},openStock=Math.max(0,-num(cr.open));
+  if(openStock>0&&!(num(cr.openRate)>0)&&!(Array.isArray(cr.obB)&&cr.obB.length))h+='<div class="flag warn" style="margin-top:6px">Opening stock '+fmt2(openStock)+' AED has no buy rate yet. <div class="two" style="margin-top:6px"><input type="text" id="cwRateIn" inputmode="decimal" placeholder="Buy rate, e.g. 27.30"><button class="btn sm" id="cwRateSave">Save rate</button></div></div>';
+  if(!F.B.length)h+='<div class="mute" style="margin-top:4px">No stock in hand.</div>';
+  else{
+    h+='<table class="stmt" style="margin-top:6px"><tr><th>Date</th><th class="n">AED left</th><th class="n">Rate</th><th class="n">Value</th></tr>';
+    var tv=0;F.B.forEach(function(b,ix){var v=b.u==null?null:r2(b.v*b.u);if(v!=null)tv+=v;h+='<tr class="'+(ix%2?'':'alt')+'"><td class="dt">'+(b.d?fd(b.d):'Opening')+'</td><td class="n">'+fmt2(b.v)+'</td><td class="n">'+(b.u==null?'<span class="oo">not set</span>':rate4(b.u))+'</td><td class="n">'+(v==null?'—':fmt2(v))+'</td></tr>'});
+    h+='<tr class="tot"><td>Total</td><td class="n">'+fmt2(F.stock)+'</td><td class="n"></td><td class="n">'+fmt2(r2(tv))+'</td></tr></table>';
+  }
+  if(F.sh>0)h+='<div class="flag warn" style="margin-top:6px">Stock is short by '+fmt2(F.sh)+' AED (more taken out than put in). The next stock-in will cover it first.</div>';
+  var ok=Math.abs(F.net+pos)<0.015;
+  h+='<div class="flag '+(ok?'okf':'bad')+'" style="margin-top:6px">Stock '+signed(F.net)+' AED '+(ok?'= minus the CROWN position ('+signed(pos)+') ✓':'does NOT match minus the CROWN position ('+signed(-pos)+') — check the opening volume')+'</div>';
+  return h;
+}
 function renderCrown(){
   var c=crownPos(),ex=crownPos(S.deals||[]),dif=r2(ex.net-c.net),h;
   h='<div class="two"><div class="bcard" style="margin:0"><div class="mute">AED HELD ('+esc(c.code)+') · LIVE</div><div class="bigbal" style="font-size:19px;white-space:nowrap;font-variant-numeric:tabular-nums">'+signed(ex.net)+'</div></div><div class="bcard" style="margin:0"><div class="mute">Opening '+signed(ex.open)+'</div><div class="mute"><span class="ii">+ '+fmt2(ex.p)+'</span> bought · <span class="oo">− '+fmt2(ex.s)+'</span> sold</div></div></div>';
   if(ex.n>c.n)h+='<div class="mute" style="margin-top:6px">Includes today\'s sheet, not posted yet ('+(ex.n-c.n)+' deal'+(ex.n-c.n>1?'s':'')+', '+(dif>0?'+':'')+signed(dif)+'). Posted ledger only: '+signed(c.net)+'</div>';
+  h+=fifoBlock();
   var cv=crownView(),per=cv.per;
   h+='<div style="margin-top:10px"><button class="btn sec" id="cwToggle">'+(f.cwOpen?'Hide AED statement':'Show AED statement ('+cv.rows.length+' deal'+(cv.rows.length===1?'':'s')+')')+'</button></div>';
   if(!f.cwOpen){$('crownBody').innerHTML=h;return}
@@ -1305,6 +1388,7 @@ $('crownBody').onclick=function(e){
   if(k){f.cwPer=k;f.cwAll=false;renderCrown();return}
   if(t.id==='cwMore'){f.cwAll=true;renderCrown();return}
   if(t.id==='cwSend')sendCrownImage();
+  if(t.id==='cwRateSave'){var rt=rateNum($('cwRateIn').value);if(!(rt>0)){toast('Type the buy rate, e.g. 27.30');return}L.crown=Object.assign({},L.crown||{},{openRate:rt});ldSave(function(){renderLedger();all();toast('Opening stock rate saved')});return}
 };
 function crownCanvases(){
   var cv=crownView(),W=900,rowH=40,PER=36,RED='#c0392b',GRN='#1e8e4e',GREY='#6b7280',pages=[],i,rows=cv.rows;
@@ -1456,6 +1540,8 @@ function renderOb(){
   if(document.activeElement!==$('commCode'))$('commCode').value=L.commCode||'';
   if(document.activeElement!==$('crownCode'))$('crownCode').value=(L.crown||{}).code||'CROWN';
   if(document.activeElement!==$('crownOpen'))$('crownOpen').value=(L.crown&&L.crown.open)?L.crown.open:'';
+  if(document.activeElement!==$('crownRate'))$('crownRate').value=(L.crown&&L.crown.openRate)?L.crown.openRate:'';
+  $('crownFifo').value=(L.crown&&L.crown.fifo===false)?'0':'1';
 }
 var BAK_DAYS=1;
 function bakNudgeDue(){
@@ -1493,7 +1579,7 @@ function renderLedBak(){
 function renderProf(){
   var el=$('profBody');if(!el||!L)return;
   var m=(S.date||today()).slice(0,7),r=monthSummary(m),t=totals(),dl=S.deals||[];
-  var tdp=dealsProfit(dl).profit,tcm=r2(t.cr-t.ci),tex=0;
+  var tdp=dealsProfit(effDeals(dl)).profit,tcm=r2(t.cr-t.ci),tex=0;
   rows().forEach(function(x){if(L.commCode&&x.code===L.commCode)tcm=r2(tcm+x.inn-x.out)});
   rows().forEach(function(x){if(x.code&&typeOf(x.code)==='Expense')tex+=x.out-x.inn});tex=r2(tex);
   var posted=L.days.some(function(d){return d.date===S.date});
@@ -1539,6 +1625,7 @@ function renderCC(){
 ['of','d','c','dn','ib','sn','sa','on','oa'].forEach(function(k){$('cp_'+k).oninput=function(){if(!S.cp)S.cp={};S.cp[k]=this.value;save();renderCC()}});
 function renderClose(){
   if(!$('closeInfo'))return;
+  if(L&&$('postedList')&&D.view==='day'){try{renderPosted()}catch(e){}}
   ['of','d','c','dn','ib','sn','sa','on','oa'].forEach(function(k){var e=$('cp_'+k);if(document.activeElement!==e)e.value=(S.cp||{})[k]||''});
   renderCC();
   var t=totals(),rs=rows(),dl=S.deals||[];
@@ -1552,7 +1639,7 @@ function renderClose(){
   var nc=rs.filter(function(r){return !r.code}).length;
   if(!L)h='<div class="flag warn">Opening the ledger…</div>';
   else{
-    if(L.days.some(function(d){return d.date===S.date}))h+='<div class="flag bad">'+fd(S.date)+' is already posted. Change the date, or reopen that day from the Ledger tab.</div>';
+    if(L.days.some(function(d){return d.date===S.date}))h+='<div class="flag bad">'+fd(S.date)+' is already posted. Change the date, or reopen that day from “Posted days” below.</div>';
     if(unk.length)h+='<div class="flag bad">Code not in the account list: '+esc(unk.join(', '))+'. Fix these rows (edit) or add it in Ledger → Accounts and types before posting.</div>';
     if(nc)h+='<div class="flag warn">'+nc+' row(s) have no account code. They are posted to the cash balance but wait in “Waiting for code” until you give them a code.</div>';
     if(!L.ob)h+='<div class="flag warn">No opening balances loaded yet — balances will be wrong until you load them (Ledger tab).</div>';
@@ -2257,7 +2344,7 @@ function renderDayView(){
   h+='<div class="two" style="margin-top:6px"><div><div class="mute">Opening cash</div><b>'+fmt(d.open)+'</b></div><div><div class="mute">Closing cash</div><b>'+fmt(d.close)+'</b></div></div>';
   if((d.deals||[]).length){
     var dd=d.deals.slice().sort(function(a,b){return a.s-b.s});
-    h+='<div class="mute" style="margin-top:10px">Currency deals ('+dd.length+')</div><table class="vt">'+dd.map(function(x){return'<tr><td><b>'+esc(x.c)+'</b></td><td>'+esc(dealNarr(x))+(x.nt?'<div class="mute">📝 '+esc(x.nt)+'</div>':'')+'</td><td class="num '+(x.ps==='S'?'oo':'ii')+'">'+(x.ps==='S'?'OUT ':'IN ')+fmt2(x.inr)+'</td><td><button class="act" style="border:0;background:none;color:var(--acc);font-size:14px" data-dp="'+x.s+'">edit</button></td></tr>'+(f.dpEd===x.s?'<tr><td colspan="4">'+dealFormHtml('dp',{c:x.c,v:x.v,r:x.r,ps:x.ps,op:x.op,n:x.nt})+'<div style="margin-top:2px"><button class="act" style="border:0;background:none;color:var(--bad);font-size:14px" id="dpDel">'+(f.dpDel?'sure? tap again to delete this deal':'delete this deal')+'</button></div></td></tr>':'')}).join('')+'</table>';
+    h+='<div class="mute" style="margin-top:10px">Currency deals ('+dd.length+')</div><table class="vt">'+dd.map(function(x){return'<tr><td><b>'+esc(x.c)+'</b></td><td>'+esc(dealNarr(x))+(x.fi?'<div class="mute">Cost from stock, oldest first: '+(x.fp||[]).map(function(p){return fmt2(p[0])+(p[1]?' @ '+rate4(p[1]):' (no batch)')}).join(' + ')+(x.fs?'':' · typed rate would give '+fmt2(x.ti))+'</div>':'')+(x.nt?'<div class="mute">📝 '+esc(x.nt)+'</div>':'')+'</td><td class="num '+(x.ps==='S'?'oo':'ii')+'">'+(x.ps==='S'?'OUT ':'IN ')+fmt2(x.inr)+'</td><td><button class="act" style="border:0;background:none;color:var(--acc);font-size:14px" data-dp="'+x.s+'">edit</button></td></tr>'+(f.dpEd===x.s?'<tr><td colspan="4">'+dealFormHtml('dp',{c:x.c,v:x.v,r:x.r,ps:x.ps,op:x.op,n:x.nt})+'<div style="margin-top:2px"><button class="act" style="border:0;background:none;color:var(--bad);font-size:14px" id="dpDel">'+(f.dpDel?'sure? tap again to delete this deal':'delete this deal')+'</button></div></td></tr>':'')}).join('')+'</table>';
   }
   h+='<div class="mute" style="margin-top:10px">Cash book ('+ent.length+' rows)</div><table class="vt"><tr class="vh"><td>Code</td><td>Narration</td><td class="num">OUT</td><td class="num">IN</td><td></td></tr>';
   ent.forEach(function(e){
@@ -2294,7 +2381,7 @@ function applyDealEdit(del){
     if(r.err){m.innerHTML='<div class="flag bad">'+esc(r.err)+'</div>';return}
     if(acctList().indexOf(r.c)<0){m.innerHTML='<div class="flag bad">'+esc(r.c)+' is not in the account list. Add it first (Ledger → Accounts and types).</div>';return}
     snapshot('before correcting a posted deal');
-    x.c=r.c;x.v=r.v;x.op=r.op;x.r=r.r;x.ps=r.ps;x.inr=r.inr;if(r.n)x.nt=r.n;else delete x.nt;
+    x.c=r.c;x.v=r.v;x.op=r.op;x.r=r.r;x.ps=r.ps;x.inr=r.inr;delete x.fi;delete x.ti;delete x.fp;if(r.n)x.nt=r.n;else delete x.nt;
   }
   CACHE=null;
   ldSave(function(ok){
@@ -2351,7 +2438,7 @@ function applyEdit(del){
     toast((del?'Entry deleted.':'Entry corrected.')+note);
   });
 }
-function openDayView(id,hl){f.ed=null;f.edDel=false;f.vw=id;f.hl=hl==null?null:hl;renderDayView();var c=$('dayViewCard');c.scrollIntoView({behavior:'smooth',block:'start'});var hit=c.querySelector('.hit');if(hit)setTimeout(function(){hit.scrollIntoView({block:'center'})},50)}
+function openDayView(id,hl){f.ed=null;f.edDel=false;f.vw=id;f.hl=hl==null?null:hl;if(D.view!=='day')setView('day');renderDayView();var c=$('dayViewCard');c.scrollIntoView({behavior:'smooth',block:'start'});var hit=c.querySelector('.hit');if(hit)setTimeout(function(){hit.scrollIntoView({block:'center'})},50)}
 $('dayViewCard').onclick=function(e){
   var t=e.target,id=t.id;
   var dp=t.getAttribute&&t.getAttribute('data-dp');if(dp!==null&&dp!==undefined){f.dpEd=(f.dpEd===+dp)?null:+dp;f.dpDel=false;renderDayView();return}
@@ -2445,7 +2532,7 @@ $('obSave').onclick=function(){
   f.obc=null;
   snapshot('before saving opening balances');
   var old=L.ob,oldH=L.obHist,oldCr=L.crown,rows={},added=0,aedNote='';
-  if(old&&date>old.date){var rolled=crownPosAt(date);if(rolled!=null){L.crown=Object.assign({},oldCr||{code:'CROWN'},{open:rolled,hist:((oldCr&&oldCr.hist)||[]).concat([{date:old.date,open:num(oldCr&&oldCr.open)}])});aedNote=' · AED position carried forward: '+fmt2(rolled)}}
+  if(old&&date>old.date){var rolled=crownPosAt(date);if(rolled!=null){var fbB=null;try{fbB=crownFifo(null,date).B.map(function(b){return{d:b.d,v:b.v,u:b.u}})}catch(e){}L.crown=Object.assign({},oldCr||{code:'CROWN'},{open:rolled,hist:((oldCr&&oldCr.hist)||[]).concat([{date:old.date,open:num(oldCr&&oldCr.open),obB:oldCr&&oldCr.obB,openRate:oldCr&&oldCr.openRate}])});delete L.crown.openRate;if(fbB&&fbB.length)L.crown.obB=fbB;else delete L.crown.obB;aedNote=' · AED position carried forward: '+fmt2(rolled)}}
   if(old&&old.date!==date){L.obHist=(L.obHist||[]).filter(function(h){return h.date!==old.date}).concat([{date:old.date,rows:old.rows}])}
   obP.rows.forEach(function(r){rows[r.code]=[r.o,r.i];if(codes.indexOf(r.code)<0){codes.push(r.code);added++}});
   codes.sort();ls(CKEY,codes);$('codesBox').value=codes.join('\n');
@@ -2454,10 +2541,12 @@ $('obSave').onclick=function(){
   ldSave(function(ok){if(!ok){L.ob=old;L.types=oldT;L.obHist=oldH;L.crown=oldCr}else{$('obText').value='';obP=null;$('obInfo').innerHTML='';$('obSave').disabled=true;toast('Saved '+Object.keys(rows).length+' balances'+(added?' · '+added+' codes added':'')+aedNote)}b.textContent='Save opening balances';renderLedger();all()});
 };
 $('obDate').onchange=function(){};
-$('crownCode').onchange=$('crownOpen').onchange=function(){
+$('crownCode').onchange=$('crownOpen').onchange=$('crownRate').onchange=$('crownFifo').onchange=function(){
   if(!L)return;
-  L.crown=Object.assign({},L.crown||{},{code:($('crownCode').value.trim().toUpperCase())||'CROWN',open:num($('crownOpen').value)});
-  ldSave(function(){renderLedger();toast('Crown position saved')});
+  var rt=rateNum($('crownRate').value);
+  L.crown=Object.assign({},L.crown||{},{code:($('crownCode').value.trim().toUpperCase())||'CROWN',open:num($('crownOpen').value),fifo:$('crownFifo').value!=='0'});
+  if(rt>0)L.crown.openRate=rt;else delete L.crown.openRate;
+  ldSave(function(){renderLedger();all();toast('Crown position saved')});
 };
 
 // compare with Excel
@@ -2846,7 +2935,7 @@ function closeProblem(){
 function renderReview(){
   var box=$('reviewBox');
   if(!f.review||!L){box.style.display='none';box.innerHTML='';$('closeDay').style.display='';return}
-  var rs=rows(),dl=S.deals||[],cc=L.commCode,ch={},t=totals(),cm=0,bal=balances(),keys;
+  var rs=rows(),dl=sheetDeals(),cc=L.commCode,ch={},t=totals(),cm=0,bal=balances(),keys;
   function add(c,v){ch[c]=(ch[c]||0)+v}
   rs.forEach(function(r){if(!r.code)return;add(r.code,r.inn-r.out+(r.code!==cc?r.ci-r.cr:0))});
   rs.forEach(function(r){cm+=r.cr-r.ci});
@@ -2890,7 +2979,8 @@ function doPost(){
   var date=S.date,rs=rows(),dl=S.deals||[],nc=rs.filter(function(r){return !r.code}).length;
   snapshot('before posting '+fd(date));
   var t=totals(),ent=[],wait=[],snap={days:L.days,wait:L.wait,seq:L.seq};
-  var deals=dl.map(function(x){var o={c:x.code,v:x.vol,op:x.op,r:x.rate,ps:x.ps,inr:x.inr,b:x.b||0,s:L.seq++};if(x.note)o.nt=x.note;return o});
+  var fe=effDeals(dl);
+  var deals=dl.map(function(x,i){var o={c:x.code,v:x.vol,op:x.op,r:x.rate,ps:x.ps,inr:x.inr,b:x.b||0,s:L.seq++};if(x.note)o.nt=x.note;var y=fe[i];if(y&&y.fi){o.inr=y.inr;o.ti=y.ti;o.fi=1;if(y.fs){o.fs=1;o.r=y.rate}o.fp=y.fp.parts.map(function(p){return[p.v,p.u==null?0:Math.round(p.u*1e6)/1e6]})}return o});
   rs.forEach(function(r){
     if(r.code)ent.push({c:r.code,n:r.narr,o:r.out,i:r.inn,cr:r.cr,ci:r.ci,s:L.seq++,x:r.ex?1:0});
     else wait.push({id:'w'+(L.seq++),d:date,n:r.narr,o:r.out,i:r.inn,cr:r.cr,ci:r.ci});
@@ -2932,7 +3022,7 @@ $('dealAdd').onclick=function(){
   if(live.some(function(r){return !r.ok})){toast('Fix or skip the red rows first');return}
   S.deals=S.deals||[];
   S.bseq=(S.bseq||0)+1;
-  live.forEach(function(r){var v=r2(r.vol);S.deals.push({code:r.code,vol:v,op:r.op,rate:r.rate,ps:r.ps,inr:dealInr(v,r.op,r.rate),b:S.bseq})});
+  live.forEach(function(r){var v=r2(r.vol);var nd={code:r.code,vol:v,op:r.op,rate:r.rate,ps:r.ps,inr:dealInr(v,r.op,r.rate),b:S.bseq};if(r.fifoStock)nd.fs=1;S.deals.push(nd)});
   save();D.text='';D.ov={};D.hold={};D.checked=false;dsave();$('dealText').value='';renderDeals();all();toast(live.length+' deals added to today\'s sheet');
 };
 
@@ -2974,9 +3064,9 @@ function cmpPair(po,pi,eo,ei){
   return bad.length?{state:'bad',msg:'CHECK — mismatch. '+bad.join(' — ')}:{state:'ok',msg:'OK — matches'+((a===null||b===null)?' (only one total typed)':'')};
 }
 function reviewChecks(dl){
-  var h='',dp=dealsProfit(dl);
+  var h='',dp=dealsProfit(effDeals(dl));
   if(dl.length){
-    h+='<div class="mute" style="margin-top:4px">Deals profit today (sales − purchases, INR): <b>'+signed(dp.profit)+'</b> · '+profitMsg(dp.profit)+'</div>';
+    h+='<div class="mute" style="margin-top:4px">Deals profit today (sales − purchases, INR): <b>'+signed(dp.profit)+'</b> · '+profitMsg(dp.profit)+'</div>'+fifoLines(dl);
     batchStats(dl).forEach(function(b){if(b.bad)h+='<div class="flag warn">Message '+b.lab+': purchases '+fmt2(b.p)+' vs sales '+fmt2(b.s)+' — differ by '+fmt2(Math.abs(b.diff))+' (stock kept with Crown?)</div>'});
     var fl=dealFlags(dl);dl.forEach(function(x,i){if(fl[i])h+='<div class="flag warn">'+esc(x.code)+' '+x.vol+' '+x.op+' '+x.rate+' ('+x.ps+'): '+esc(fl[i])+'</div>'});
   }
@@ -3005,11 +3095,11 @@ function renderDealsToday(){
   $('dealsTodayCard').style.display=dl.length?'':'none';
   $('dealsLink').innerHTML=dl.length?'<button class="pill" id="goDeals">'+dl.length+' deal'+(dl.length>1?'s':'')+' on today\'s sheet — see Deals tab →</button>':'';
   if(!dl.length){$('dealsToday').innerHTML='';$('dealsStats').innerHTML='';return}
-  var fl=L?dealFlags(dl):dl.map(function(){return''});
-  $('dealsToday').innerHTML=dl.map(function(x,ix){return'<div class="exrow"><span><b>'+esc(x.code)+'</b> '+x.vol+' '+x.op+' '+x.rate+' ('+x.ps+') = '+fmt2(x.inr)+(x.note?'<div class="mute" style="margin:2px 0 0">📝 '+esc(x.note)+'</div>':'')+(fl[ix]?'<div class="flag warn" style="margin:2px 0 0">'+esc(fl[ix])+'</div>':'')+'</span><div style="flex:none;white-space:nowrap"><button data-de="'+ix+'" style="color:var(--acc);font-size:14px;margin-right:4px">edit</button><button data-dd="'+ix+'">'+(f.dd===ix?'sure?':'✕')+'</button></div></div>'+(f.dedT===ix?dealFormHtml('dt',{c:x.code,v:x.vol,r:x.rate,ps:x.ps,op:x.op,n:x.note}):'')}).join('');
-  var dp=dealsProfit(dl),h='';
+  var fl=L?dealFlags(dl):dl.map(function(){return''}),ed=L?effDeals(dl):null;
+  $('dealsToday').innerHTML=dl.map(function(x,ix){return'<div class="exrow"><span><b>'+esc(x.code)+'</b> '+x.vol+' '+x.op+' '+(ed&&ed[ix]&&ed[ix].fs?rate4(ed[ix].inr/x.vol):x.rate)+' ('+x.ps+') = '+(ed&&ed[ix]&&ed[ix].fi?fmt2(ed[ix].inr)+' <span class="mute">FIFO cost, from the oldest stock'+(ed[ix].fs?'':' (typed '+fmt2(x.inr)+')')+'</span>':fmt2(x.inr))+(x.note?'<div class="mute" style="margin:2px 0 0">📝 '+esc(x.note)+'</div>':'')+(fl[ix]?'<div class="flag warn" style="margin:2px 0 0">'+esc(fl[ix])+'</div>':'')+'</span><div style="flex:none;white-space:nowrap"><button data-de="'+ix+'" style="color:var(--acc);font-size:14px;margin-right:4px">edit</button><button data-dd="'+ix+'">'+(f.dd===ix?'sure?':'✕')+'</button></div></div>'+(f.dedT===ix?dealFormHtml('dt',{c:x.code,v:x.vol,r:x.rate,ps:x.ps,op:x.op,n:x.note}):'')}).join('');
+  var dp=dealsProfit(effDeals(dl)),h='';
   batchStats(dl).forEach(function(b){h+='<div class="flag '+(b.bad?'warn':'okf')+'">Message '+b.lab+': purchases '+fmt2(b.p)+' · sales '+fmt2(b.s)+(b.bad?' — differ by '+fmt2(Math.abs(b.diff))+' (stock kept with Crown?)':' — balanced')+'</div>'});
-  h+='<div class="mute">Deals profit (sales − purchases, INR): <b>'+signed(dp.profit)+'</b> · '+profitMsg(dp.profit)+'</div>';
+  h+='<div class="mute">Deals profit (sales − purchases, INR): <b>'+signed(dp.profit)+'</b> · '+profitMsg(dp.profit)+'</div>'+fifoLines(dl);
   if(L){var cp=crownPos(),cp2=crownPos(dl);if(cp2.n>cp.n)h+='<div class="mute" style="margin-top:4px">Crown AED volume held: '+signed(cp.net)+' → <b>'+signed(cp2.net)+'</b> after this sheet</div>'}
   $('dealsStats').innerHTML=h;
 }
