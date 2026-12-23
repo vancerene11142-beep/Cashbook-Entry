@@ -443,7 +443,7 @@ tr.flash td{animation:fl 1.8s ease-out}
 <script>
 (function(){
 var DEFAULT_CODES=[];
-var APP_VERSION='2026-12-23.1';
+var APP_VERSION='2026-12-23.2';
 var NARRS=ls('cashentry.narrs')||[];
 var EXPCODE=ls('cashentry.expcode')||'SHOP-EXP';
 var BIZ=ls('cashentry.biz')||'';
@@ -1344,11 +1344,12 @@ function parseSheetRows(text){
 function signed(n){return n<0?'-'+fmt2(-n):fmt2(n)}
 function oi(n){return n<0?'<span class="oo">OUT '+fmt2(-n)+'</span>':n>0?'<span class="ii">IN '+fmt2(n)+'</span>':'0'}
 
+$('crownBody').addEventListener('toggle',function(e){var d=e.target;if(d&&d.id==='stockBox'){UI.d_stockBox=d.open?1:0;ls('cashentry.ui',UI)}},true);
 // ----- Ledger view -----
 
 function fifoBlock(){
   if(!fifoOn())return '<div class="mute" style="margin-top:8px">FIFO costing is off (typed rates are used).</div>';
-  var F=crownFifo(S.deals||[]),pos=crownPos(S.deals||[]).net,h='<div style="margin-top:12px"><b>Stock in hand (FIFO, oldest first)</b></div>';
+  var F=crownFifo(S.deals||[]),pos=crownPos(S.deals||[]).net,h='';
   var cr=L.crown||{},openStock=Math.max(0,-num(cr.open));
   if(openStock>0&&!(num(cr.openRate)>0)&&!(Array.isArray(cr.obB)&&cr.obB.length))h+='<div class="flag warn" style="margin-top:6px">Opening stock '+fmt2(openStock)+' AED has no buy rate yet. <div class="two" style="margin-top:6px"><input type="text" id="cwRateIn" inputmode="decimal" placeholder="Buy rate, e.g. 27.30"><button class="btn sm" id="cwRateSave">Save rate</button></div></div>';
   if(!F.B.length)h+='<div class="mute" style="margin-top:4px">No stock in hand.</div>';
@@ -1360,7 +1361,8 @@ function fifoBlock(){
   if(F.sh>0)h+='<div class="flag warn" style="margin-top:6px">Stock is short by '+fmt2(F.sh)+' AED (more taken out than put in). The next stock-in will cover it first.</div>';
   var ok=Math.abs(F.net+pos)<0.015;
   h+='<div class="flag '+(ok?'okf':'bad')+'" style="margin-top:6px">Stock '+signed(F.net)+' AED '+(ok?'= minus the CROWN position ('+signed(pos)+') ✓':'does NOT match minus the CROWN position ('+signed(-pos)+') — check the opening volume')+'</div>';
-  return h;
+  var op=UI.d_stockBox===undefined||UI.d_stockBox;
+  return '<details id="stockBox" style="margin-top:12px"'+(op?' open':'')+'><summary><b>Stock in hand (FIFO, oldest first)</b> · '+fmt2(F.stock)+' AED'+(ok?'':' ⚠')+'</summary>'+h+'</details>';
 }
 function renderCrown(){
   var c=crownPos(),ex=crownPos(S.deals||[]),dif=r2(ex.net-c.net),h;
