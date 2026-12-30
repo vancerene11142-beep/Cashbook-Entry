@@ -443,7 +443,7 @@ tr.flash td{animation:fl 1.8s ease-out}
 <script>
 (function(){
 var DEFAULT_CODES=[];
-var APP_VERSION='2026-12-23.2';
+var APP_VERSION='2026-12-30.1';
 var NARRS=ls('cashentry.narrs')||[];
 var EXPCODE=ls('cashentry.expcode')||'SHOP-EXP';
 var BIZ=ls('cashentry.biz')||'';
@@ -950,7 +950,7 @@ function computeDeals(rows){
     if(!r.code)f.push('CODE?');else if(!known(r.code))f.push('CODE? not in list');
     if(r.vol==null||!(r.vol>0))f.push(r.balErr?'VOLUME? '+r.balErr:'VOLUME?');
     if(r.rate==null||!(r.rate>0))f.push(r.iruppu?'RATE? iruppu — type the rate':'RATE?');
-    else if(!(r.ov.rate!=null&&r.ov.rate!=='')&&r.op==='*'&&r.rate>=10&&!r.fifoStock&&meds['*']&&Math.abs(r.rate-meds['*'])>meds['*']*0.02)f.push('RATE far from others');
+    else if(!(r.ov.rate!=null&&r.ov.rate!=='')&&!r.ov.rateOk&&r.op==='*'&&r.rate>=10&&!r.fifoStock&&meds['*']&&Math.abs(r.rate-meds['*'])>meds['*']*0.02){f.push('RATE far from others');r.farRate=1}
     if(!r.ov.op&&!r.divSep&&r.rate!=null&&r.rate<10)f.push('OP? small rate, confirm / or *');
     r.dupWhy='';
     if(r.code&&r.vol>0&&r.rate>0&&!D.hold[r.i]){
@@ -979,6 +979,7 @@ function renderDeals(){
      +'<div><label>Op</label><select data-f="op" data-i="'+r.i+'"><option'+(r.op==='*'?' selected':'')+'>*</option><option'+(r.op==='/'?' selected':'')+'>/</option></select></div>'
      +'<div><label>Rate</label><input type="text" inputmode="decimal" data-f="rate" data-i="'+r.i+'" value="'+(r.rate!=null?r.rate:'')+'"></div>'
      +'<div><label>P/S</label><select data-f="ps" data-i="'+r.i+'"><option'+(r.ps==='P'?' selected':'')+'>P</option><option'+(r.ps==='S'?' selected':'')+'>S</option></select></div></div>'
+     +((r.farRate||(r.ov&&r.ov.rateOk))&&!held?'<label class="own" style="display:block;margin-top:4px"><input type="checkbox" data-rateok="'+r.i+'"'+(r.ov&&r.ov.rateOk?' checked':'')+'> This rate is correct (agreed earlier) — allow it</label>':'')
      +(r.dupWhy&&!held?'<label class="own" style="display:block;margin-top:4px"><input type="checkbox" data-allow="'+r.i+'"'+(r.ov&&r.ov.allow?' checked':'')+'> This really is a second deal — allow it</label>':'')
      +(held?'<div class="flag warn">Skipped — will not be copied</div>':r.flags.length?'<div class="flag bad">'+esc(r.flags.join(' · '))+'</div>':'<div class="flag okf">OK'+(r.note.length?' — '+esc(r.note.join(', ')):'')+'</div>')
      +'</div>';
@@ -1019,6 +1020,7 @@ $('dealClear').onclick=function(){
 $('dealRows').onchange=function(e){
   var t=e.target,i=t.getAttribute('data-i'),fl=t.getAttribute('data-f'),h=t.getAttribute('data-hold');
   if(h!==null){D.hold[h]=t.checked;D.checked=false;dsave();renderDeals();return}
+  var ro=t.getAttribute('data-rateok');if(ro!==null){var o3=D.ov[ro]=D.ov[ro]||{};o3.rateOk=t.checked;D.checked=false;dsave();renderDeals();return}
   var al=t.getAttribute('data-allow');if(al!==null){var o2=D.ov[al]=D.ov[al]||{};o2.allow=t.checked;D.checked=false;dsave();renderDeals();return}
   if(fl){var o=D.ov[i]=D.ov[i]||{};o[fl]=t.value.trim();if(fl==='code')o.code=o.code.toUpperCase();D.checked=false;dsave();renderDeals()}
 };
