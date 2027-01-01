@@ -443,7 +443,7 @@ tr.flash td{animation:fl 1.8s ease-out}
 <script>
 (function(){
 var DEFAULT_CODES=[];
-var APP_VERSION='2026-12-30.1';
+var APP_VERSION='2027-01-01.1';
 var NARRS=ls('cashentry.narrs')||[];
 var EXPCODE=ls('cashentry.expcode')||'SHOP-EXP';
 var BIZ=ls('cashentry.biz')||'';
@@ -2087,7 +2087,7 @@ function renderObView(){
 $('obvMonth').onchange=renderObView;
 $('obvCopy').onclick=function(){
   var m=$('obvMonth').value,d=m&&obForMonth(m);if(!d||d.err||!d.rows.length){toast('Nothing to copy');return}
-  copyText(d.rows.map(function(r){return[r.c,r.ty,r.o?plain(r.o):'',r.i?plain(r.i):'',d.date].join('\t')}).join('\n'),d.rows.length+' accounts copied');
+  copyText(d.rows.map(function(r){return[r.c,r.ty,r.o?plain(r.o):'',r.i?plain(r.i):'',d.date].join('\t')}).join('\n'),d.rows.length+' accounts copied · OPENING of '+fd(d.date));
 };
 
 // ---- round-off clean-up
@@ -2164,9 +2164,9 @@ $('monthCopy').onclick=function(){
   if(!L)return;var m=$('monthIn').value;if(!m){toast('Pick the month');return}
   var rr=rollRows(m),nextFirst=addDay(lastDayOf(m),1),rc=L.reserve||'RESERVE',to=rr.to,ti=rr.ti;
   var lines=rr.rows.map(function(x){return[x.c,x.ty,x.o?plain(x.o):'',x.i?plain(x.i):'',nextFirst].join('\t')});
-  var aed=crownPosAt(nextFirst);
-  copyText(lines.join('\n'),lines.length+' accounts copied');
-  $('monthNote').textContent=(aed!=null?'Crown AED position at month end: '+fmt2(aed)+' (type it in Excel Currency Purchase & Sales P2 “Opening AED Volume”; the app carries it forward by itself when you save the new opening balances). ':'')+'Columns: Code · Type · OUT · IN · Date (for the Chart of Accounts). Expense and commission accounts are blank, '+rc+' carries the new reserve. '+rr.cashNote+' Totals: OUT '+fmt2(to)+' · IN '+fmt2(ti)+(rr.tally?' · they tally.':' · DIFFERENCE '+fmt2(r2(to-ti))+' — do not paste until this is explained.');
+  var aed=crownPosAt(nextFirst),noDay=!L.days.some(function(d){return d.date.slice(0,7)===m});
+  copyText(lines.join('\n'),lines.length+' accounts copied · closing of '+m+' = opening of '+fd(nextFirst));
+  $('monthNote').textContent=(noDay?'WARNING: no day of '+m+' is posted yet, so this only repeats the opening balances. Pick the month you just finished. ':'')+'Copied: closing of '+m+' as the opening of '+fd(nextFirst)+'. '+(aed!=null?'Crown AED position at month end: '+fmt2(aed)+' (type it in Excel Currency Purchase & Sales P2 “Opening AED Volume”; the app carries it forward by itself when you save the new opening balances). ':'')+'Columns: Code · Type · OUT · IN · Date (for the Chart of Accounts). Expense and commission accounts are blank, '+rc+' carries the new reserve. '+rr.cashNote+' Totals: OUT '+fmt2(to)+' · IN '+fmt2(ti)+(rr.tally?' · they tally.':' · DIFFERENCE '+fmt2(r2(to-ti))+' — do not paste until this is explained.');
 };
 // account types UI
 function renderTypeBar(){
@@ -2512,6 +2512,20 @@ $('undoClose').onclick=function(){
 
 // opening balances
 var obP=null;
+function obCheck(p){
+  var date=$('obDate').value;if(!L||!L.ob||!date||date<L.ob.date||date.slice(8)!=='01')return null;
+  var pm=prevMonth(date.slice(0,7));
+  if(!L.days.some(function(d){return d.date.slice(0,7)===pm}))return null;
+  var rr;try{rr=rollRows(pm)}catch(e){return null}
+  var app={},pas={},old={},keys={};
+  rr.rows.forEach(function(c){app[c.c]=r2(c.i-c.o);keys[c.c]=1});
+  p.rows.forEach(function(r){pas[r.code]=r2(r.i-r.o);keys[r.code]=1});
+  var po=obForMonth(pm);if(!po||po.err)return null;
+  po.rows.forEach(function(r){old[r.c]=r2(r.i-r.o);keys[r.c]=1});
+  var diffs=[],same=true,nz=0;
+  Object.keys(keys).sort().forEach(function(k){var a=app[k]||0,b=pas[k]||0,o=old[k]||0;if(Math.abs(a-b)>=0.005)diffs.push({c:k,a:a,b:b});if(Math.abs(o-b)>=0.005)same=false;if(Math.abs(b)>=0.005)nz++});
+  return{pm:pm,diffs:diffs,same:same&&nz>0,old:pm+'-01'};
+}
 function renderObPrev(){
   var txt=$('obText').value;
   if(!txt.trim()){obP=null;$('obInfo').innerHTML='';$('obSave').disabled=true;return}
@@ -2523,8 +2537,16 @@ function renderObPrev(){
   if(nw.length)h+='<div class="flag warn">'+nw.length+' code(s) are not in your account list and will be added: '+esc(nw.slice(0,12).join(', '))+(nw.length>12?'…':'')+'</div>';
   if(p.dup.length)h+='<div class="flag bad">Repeated codes ignored (first one used): '+esc(p.dup.join(', '))+'</div>';
   if(p.bad.length)h+='<div class="flag bad">'+p.bad.length+' line(s) could not be read, for example: “'+esc(p.bad[0])+'”. Copy the columns straight from Excel.</div>';
+  p.chk=null;try{p.chk=obCheck(p)}catch(e){}
+  if(p.chk){
+    if(p.chk.same)h+='<div class="flag bad"><b>These are the same figures as the opening of '+esc(p.chk.pm)+' ('+fd(p.chk.old)+').</b> A new month should start from the <b>closing</b> of '+esc(p.chk.pm)+', not from its opening. Check you copied the Trial Balance closing (not the Chart of Accounts opening).</div>';
+    else if(p.chk.diffs.length){
+      var ex=p.chk.diffs.slice(0,5).map(function(x){return esc(x.c)+' (pasted '+fmt2(x.b)+', app '+fmt2(x.a)+')'}).join(', ');
+      h+='<div class="flag warn"><b>'+p.chk.diffs.length+' account(s) differ</b> from the closing of '+esc(p.chk.pm)+' that the app works out from your entries. For example: '+ex+(p.chk.diffs.length>5?'…':'')+'. If Excel is right and the app is missing something, save anyway; otherwise check the paste.</div>';
+    }else h+='<div class="flag okf">Matches the closing of '+esc(p.chk.pm)+' worked out from your entries.</div>';
+  }
   $('obInfo').innerHTML=h;
-  $('obSave').disabled=!p.rows.length;$('obSave').textContent='Save opening balances';f.obc=null;
+  $('obSave').disabled=!p.rows.length;$('obSave').textContent='Save opening balances';f.obc=null;f.obw=null;
 }
 $('obText').oninput=renderObPrev;
 $('commCode').onchange=function(){if(!L)return;L.commCode=this.value.trim().toUpperCase();ldSave(function(){renderLedger()})};
@@ -2533,6 +2555,12 @@ $('obSave').onclick=function(){
   var date=$('obDate').value;if(!date){toast('Pick the date balances start on');return}
   var b=this;
   if(L.ob&&f.obc!==1){f.obc=1;b.textContent='Replace the saved balances? Tap again';clearTimeout(f.obt);f.obt=setTimeout(function(){f.obc=null;b.textContent='Save opening balances'},4000);return}
+  var ck=obP.chk;
+  if(ck&&(ck.same||ck.diffs.length)&&f.obw!==1){
+    f.obw=1;clearTimeout(f.obt);
+    b.textContent=(ck.same?'Same as the old opening':ck.diffs.length+' differ from the app\'s closing')+' — tap again to save anyway';
+    clearTimeout(f.obw2);f.obw2=setTimeout(function(){f.obw=null;f.obc=null;b.textContent='Save opening balances'},6000);return}
+  clearTimeout(f.obw2);f.obw=null;
   f.obc=null;
   snapshot('before saving opening balances');
   var old=L.ob,oldH=L.obHist,oldCr=L.crown,rows={},added=0,aedNote='';
@@ -2544,7 +2572,7 @@ $('obSave').onclick=function(){
   var oldT=L.types;L.types=Object.assign({},L.types||{});obP.rows.forEach(function(r){var ty=normType(r.t);if(ty)L.types[r.code]=ty});
   ldSave(function(ok){if(!ok){L.ob=old;L.types=oldT;L.obHist=oldH;L.crown=oldCr}else{$('obText').value='';obP=null;$('obInfo').innerHTML='';$('obSave').disabled=true;toast('Saved '+Object.keys(rows).length+' balances'+(added?' · '+added+' codes added':'')+aedNote)}b.textContent='Save opening balances';renderLedger();all()});
 };
-$('obDate').onchange=function(){};
+$('obDate').onchange=function(){renderObPrev()};
 $('crownCode').onchange=$('crownOpen').onchange=$('crownRate').onchange=$('crownFifo').onchange=function(){
   if(!L)return;
   var rt=rateNum($('crownRate').value);
